@@ -3,15 +3,15 @@
   "port": 8000,
   "ollama_url": "http://localhost:11434",
   "models": {
-    "default": "llama3.1",
-    "manager": "llama3.1",
-    "researcher": "llama3.1",
-    "designer": "llama3.1",
-    "developer": "qwen2.5-coder",
-    "content": "llama3.1"
+    "default": "qwen35-abliterated:latest",
+    "manager": "qwen35-abliterated:latest",
+    "researcher": "qwen35-abliterated:latest",
+    "designer": "qwen35-abliterated:latest",
+    "developer": "qwen35-abliterated:latest",
+    "content": "qwen35-abliterated:latest"
   },
-  "max_parallel": 3,
-  "request_timeout_seconds": 240,
+  "max_parallel": 1,
+  "request_timeout_seconds": 600,
   "demo_step_seconds": 2.0,
   "max_tasks_kept": 30
 }
