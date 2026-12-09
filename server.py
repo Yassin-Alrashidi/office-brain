@@ -55,7 +55,20 @@ PLANNER_ID = "manager"
 DEFAULT_CONFIG = {
     "host": "127.0.0.1",
     "port": 8000,
-    "ollama_url": "http://localhost:11434",
+    "provider": {
+        "type": "ollama",
+        "ollama": {
+            "base_url": "http://localhost:11434",
+            "api_key_env": "",
+            "api_key_required": False
+        },
+        "openai": {
+            "base_url": "http://localhost:1234/v1",
+            "chat_path": "chat/completions",
+            "api_key_env": "OPENAI_API_KEY",
+            "api_key_required": False
+        }
+    },
     "models": {
         "default": "llama3.1",
         "manager": "llama3.1",
@@ -78,6 +91,17 @@ def force_utf8_console() -> None:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
+
+
+def merge_config(base: dict, override: dict) -> dict:
+    """دمج عميق: أي مفتاح في كونفيج المستخدم بيكسب، والباقي بيكمل من الافتراضي."""
+    out = dict(base)
+    for key, val in (override or {}).items():
+        if isinstance(val, dict) and isinstance(out.get(key), dict):
+            out[key] = merge_config(out[key], val)
+        else:
+            out[key] = val
+    return out
 
 
 def now_str() -> str:
@@ -173,37 +197,97 @@ class Store:
 
 # ---------------------------------------------------------------- الموديلات
 
-class OllamaModel:
+class ProviderError(ModelError):
+    """إعداد المزود ناقص أو غلط (نوع مش معروف، مفتاح ناقص)."""
+
+
+def env_key(name: str):
+    """بيقرأ المفتاح من متغير بيئة. المفتاح نفسه مش بيتطبع ولا بيتكتب في أي ملف."""
+    name = (name or "").strip()
+    if not name:
+        return None
+    val = os.environ.get(name, "").strip()
+    return val or None
+
+
+class OllamaProvider:
+    """مزود Ollama المحلي."""
+
+    label = "ollama"
+
     def __init__(self, cfg: dict):
-        self.cfg = cfg
-        self.url = str(cfg.get("ollama_url") or "http://localhost:11434").rstrip("/")
+        p = (cfg.get("provider") or {}).get("ollama") or {}
+        self.base_url = str(p.get("base_url") or cfg.get("ollama_url")
+                            or "http://localhost:11434").rstrip("/")
+        self.api_key_env = str(p.get("api_key_env") or "").strip()
+        self.api_key_required = bool(p.get("api_key_required", False))
         self.timeout = int(cfg.get("request_timeout_seconds") or 240)
         self.models = cfg.get("models") or {}
+
+    def describe(self) -> dict:
+        return {
+            "provider": self.label,
+            "base_url": self.base_url,
+            "api_key_env": self.api_key_env or None,
+            "api_key_required": self.api_key_required,
+            "api_key_present": bool(env_key(self.api_key_env)),
+        }
 
     def model_for(self, role_id: str) -> str:
         return self.models.get(role_id) or self.models.get("default") or "llama3.1"
 
-    def probe(self) -> bool:
+    def key_problem(self):
+        if self.api_key_required and not env_key(self.api_key_env):
+            return (f"مزود {self.label} محتاج مفتاح في متغير البيئة "
+                    f"{self.api_key_env or '(اسم المتغير مش محدد في config.json)'} "
+                    f"وهو مش متظبط على الجهاز. اظبط المتغير وأعد تشغيل السيرفر "
+                    f"(متحطش المفتاح في config.json لأنه بيتنشر على جيتهاب).")
+        return None
+
+    def _headers(self, json_body: bool = False) -> dict:
+        h = {}
+        if json_body:
+            h["Content-Type"] = "application/json; charset=utf-8"
+        key = env_key(self.api_key_env)
+        if key:
+            h["Authorization"] = "Bearer " + key
+        return h
+
+    def probe(self):
+        problem = self.key_problem()
+        if problem:
+            return False, problem
         try:
-            with urlrequest.urlopen(self.url + "/api/tags", timeout=3) as resp:
+            req = urlrequest.Request(self.base_url + "/api/tags", headers=self._headers())
+            with urlrequest.urlopen(req, timeout=4) as resp:
                 resp.read()
-            return True
-        except Exception:
-            return False
+            return True, None
+        except urlerror.HTTPError as exc:
+            if exc.code in (401, 403):
+                return False, (f"مزود {self.label} رفض الطلب ({exc.code}) على {self.base_url} — "
+                               f"المفتاح غلط أو ناقص.")
+            return False, f"مزود {self.label} رد بخطأ {exc.code} على {self.base_url}."
+        except Exception as exc:
+            return False, (f"مزود {self.label} مش بيرد على {self.base_url} "
+                           f"({exc.__class__.__name__}). شغّل Ollama، أو غيّر provider.type "
+                           f"في config.json، أو استخدم --demo.")
 
     def generate(self, role_id: str, prompt: str) -> str:
+        problem = self.key_problem()
+        if problem:
+            raise ProviderError(problem)
         model = self.model_for(role_id)
         payload = {"model": model, "prompt": prompt, "stream": False,
                    "options": {"temperature": 0.4}}
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        req = urlrequest.Request(self.url + "/api/generate", data=data,
-                                 headers={"Content-Type": "application/json; charset=utf-8"},
-                                 method="POST")
+        req = urlrequest.Request(self.base_url + "/api/generate", data=data,
+                                 headers=self._headers(json_body=True), method="POST")
         try:
             with urlrequest.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8", "replace")
         except TimeoutError as exc:
-            raise ModelError(f"الموديل خد وقت أطول من {self.timeout} ثانية وقفلت الطلب.") from exc
+            raise ModelError(f"مزود {self.label} على {self.base_url} خد وقت أطول من "
+                             f"{self.timeout} ثانية وقفلت الطلب.") from exc
         except urlerror.HTTPError as exc:
             body = ""
             try:
@@ -212,20 +296,216 @@ class OllamaModel:
                 pass
             if exc.code == 404:
                 raise ModelError(
-                    f"الموديل «{model}» مش موجود في Ollama. شغّل: ollama pull {model}"
+                    f"الموديل «{model}» مش موجود عند مزود {self.label} ({self.base_url}). "
+                    f"شغّل: ollama pull {model}"
                 ) from exc
-            raise ModelError(f"Ollama رجّع خطأ {exc.code}: {body[:200]}") from exc
+            raise ModelError(f"مزود {self.label} ({self.base_url}) رجّع خطأ "
+                             f"{exc.code}: {body[:200]}") from exc
         except (urlerror.URLError, OSError) as exc:
-            raise ModelOffline(f"مش قادر أوصل لـ Ollama على {self.url} ({exc})") from exc
+            raise ModelOffline(f"مزود {self.label} مش بيرد على {self.base_url} "
+                               f"({exc.__class__.__name__}).") from exc
 
         try:
             parsed = json.loads(raw)
         except Exception as exc:
-            raise ModelError(f"رد Ollama مش JSON صالح: {raw[:200]}") from exc
+            raise ModelError(f"رد مزود {self.label} مش JSON صالح: {raw[:200]}") from exc
         text = (parsed.get("response") or "").strip()
         if not text:
-            raise ModelError("Ollama رجّع رد فاضي.")
+            raise ModelError(f"مزود {self.label} رجّع رد فاضي.")
         return text
+
+
+class OpenAIProvider:
+    """أي سيرفر متوافق مع OpenAI: LM Studio، llama.cpp، vLLM، أو API خارجي."""
+
+    label = "openai"
+
+    def __init__(self, cfg: dict):
+        p = (cfg.get("provider") or {}).get("openai") or {}
+        self.base_url = str(p.get("base_url") or "http://localhost:1234/v1").rstrip("/")
+        self.chat_path = "/" + str(p.get("chat_path") or "chat/completions").lstrip("/")
+        self.api_key_env = str(p.get("api_key_env") or "OPENAI_API_KEY").strip()
+        self.api_key_required = bool(p.get("api_key_required", False))
+        self.timeout = int(cfg.get("request_timeout_seconds") or 240)
+        self.models = cfg.get("models") or {}
+
+    def describe(self) -> dict:
+        return {
+            "provider": self.label,
+            "base_url": self.base_url,
+            "chat_url": self.base_url + self.chat_path,
+            "api_key_env": self.api_key_env or None,
+            "api_key_required": self.api_key_required,
+            "api_key_present": bool(env_key(self.api_key_env)),
+        }
+
+    def model_for(self, role_id: str) -> str:
+        return self.models.get(role_id) or self.models.get("default") or "local-model"
+
+    def key_problem(self):
+        if self.api_key_required and not env_key(self.api_key_env):
+            return (f"مزود {self.label} محتاج مفتاح في متغير البيئة "
+                    f"{self.api_key_env or '(اسم المتغير مش محدد في config.json)'} "
+                    f"وهو مش متظبط على الجهاز. اظبط المتغير وأعد تشغيل السيرفر "
+                    f"(متحطش المفتاح في config.json لأنه بيتنشر على جيتهاب).")
+        return None
+
+    def _headers(self, json_body: bool = False) -> dict:
+        h = {}
+        if json_body:
+            h["Content-Type"] = "application/json; charset=utf-8"
+        key = env_key(self.api_key_env)
+        if key:
+            h["Authorization"] = "Bearer " + key
+        return h
+
+    def probe(self):
+        problem = self.key_problem()
+        if problem:
+            return False, problem
+        try:
+            req = urlrequest.Request(self.base_url + "/models", headers=self._headers())
+            with urlrequest.urlopen(req, timeout=4) as resp:
+                resp.read()
+            return True, None
+        except urlerror.HTTPError as exc:
+            if exc.code in (401, 403):
+                return False, (f"مزود {self.label} رفض الطلب ({exc.code}) على {self.base_url} — "
+                               f"محتاج مفتاح صح في متغير {self.api_key_env or 'OPENAI_API_KEY'}.")
+            if exc.code == 404:
+                return True, None  # سيرفر متوافق بس مش بيقدم /models
+            return False, f"مزود {self.label} رد بخطأ {exc.code} على {self.base_url}."
+        except Exception as exc:
+            return False, (f"مزود {self.label} مش بيرد على {self.base_url} "
+                           f"({exc.__class__.__name__}). شغّل LM Studio أو أي سيرفر متوافق، "
+                           f"أو غيّر provider في config.json، أو استخدم --demo.")
+
+    def generate(self, role_id: str, prompt: str) -> str:
+        problem = self.key_problem()
+        if problem:
+            raise ProviderError(problem)
+        model = self.model_for(role_id)
+        url = self.base_url + self.chat_path
+        payload = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.4,
+            "stream": False,
+        }
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urlrequest.Request(url, data=data,
+                                 headers=self._headers(json_body=True), method="POST")
+        try:
+            with urlrequest.urlopen(req, timeout=self.timeout) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+        except TimeoutError as exc:
+            raise ModelError(f"مزود {self.label} على {self.base_url} خد وقت أطول من "
+                             f"{self.timeout} ثانية وقفلت الطلب.") from exc
+        except urlerror.HTTPError as exc:
+            body = ""
+            try:
+                body = exc.read().decode("utf-8", "replace")
+            except Exception:
+                pass
+            if exc.code in (401, 403):
+                raise ModelError(
+                    f"مزود {self.label} ({self.base_url}) رفض الطلب ({exc.code}). "
+                    f"المفتاح في متغير {self.api_key_env or 'OPENAI_API_KEY'} غلط أو ناقص."
+                ) from exc
+            if exc.code == 404:
+                raise ModelError(
+                    f"مسار المزود مش موجود: {url} — أو الموديل «{model}» مش موجود عنده. "
+                    f"شوف اسم الموديل في LM Studio وحطه في config.json."
+                ) from exc
+            raise ModelError(f"مزود {self.label} ({self.base_url}) رجّع خطأ "
+                             f"{exc.code}: {body[:200]}") from exc
+        except (urlerror.URLError, OSError) as exc:
+            raise ModelOffline(f"مزود {self.label} مش بيرد على {self.base_url} "
+                               f"({exc.__class__.__name__}).") from exc
+
+        return self._parse_chat(raw, url)
+
+    def _parse_chat(self, raw: str, url: str) -> str:
+        body = raw.strip()
+        if body.startswith("data:"):
+            # بعض السيرفرات بترد streaming حتى لو stream=false
+            chunks = []
+            for line in body.splitlines():
+                line = line.strip()
+                if not line.startswith("data:"):
+                    continue
+                piece = line[5:].strip()
+                if piece == "[DONE]":
+                    break
+                try:
+                    obj = json.loads(piece)
+                except Exception:
+                    continue
+                choices = obj.get("choices") or []
+                if choices:
+                    delta = choices[0].get("delta") or {}
+                    if delta.get("content"):
+                        chunks.append(delta["content"])
+            text = "".join(chunks).strip()
+            if text:
+                return text
+            raise ModelError(f"رد مزود {self.label} ({url}) كان streaming ومفيش نص فيه.")
+        try:
+            parsed = json.loads(body)
+        except Exception as exc:
+            raise ModelError(f"رد مزود {self.label} ({url}) مش JSON صالح: {body[:200]}") from exc
+        choices = parsed.get("choices") or []
+        text = ""
+        if choices:
+            msg = choices[0].get("message") or {}
+            text = (msg.get("content") or choices[0].get("text") or "").strip()
+        if not text:
+            err = parsed.get("error")
+            if err:
+                raise ModelError(f"مزود {self.label} رجّع خطأ: {str(err)[:200]}")
+            raise ModelError(f"مزود {self.label} ({url}) رجّع رد فاضي.")
+        return text
+
+
+class MisconfiguredProvider:
+    """نوع مزود مش معروف في config.json — السيرفر بيشتغل بس بيقول المشكلة بوضوح."""
+
+    def __init__(self, ptype: str, timeout: int = 30):
+        self.label = ptype or "(فاضي)"
+        self.base_url = ""
+        self.timeout = timeout
+
+    def describe(self) -> dict:
+        return {"provider": self.label, "base_url": "",
+                "api_key_env": None, "api_key_required": False, "api_key_present": False}
+
+    def model_for(self, role_id: str) -> str:
+        return ""
+
+    def key_problem(self):
+        return self._msg()
+
+    def _msg(self) -> str:
+        return (f"provider.type = «{self.label}» مش معروف. القيم المتاحة: "
+                f"\"ollama\" أو \"openai\". عدّل config.json وأعد تشغيل السيرفر.")
+
+    def probe(self):
+        return False, self._msg()
+
+    def generate(self, role_id: str, prompt: str) -> str:
+        raise ProviderError(self._msg())
+
+
+def build_provider(cfg: dict, demo: bool):
+    if demo:
+        return DemoModel(cfg)
+    provider_cfg = cfg.get("provider") or {}
+    ptype = str(provider_cfg.get("type") or "ollama").strip().lower()
+    if ptype == "ollama":
+        return OllamaProvider(cfg)
+    if ptype == "openai":
+        return OpenAIProvider(cfg)
+    return MisconfiguredProvider(ptype, int(cfg.get("request_timeout_seconds") or 30))
 
 
 DEMO_PLAN = """{"tasks": [
@@ -297,13 +577,25 @@ DEMO_OUTPUTS = {
 
 
 class DemoModel:
-    """موديل وهمي بيرجع نص ثابت، عشان النظام يتجرب من غير Ollama."""
+    """موديل وهمي بيرجع نص ثابت، عشان النظام يتجرب من غير أي مزود."""
+
+    label = "demo"
+    base_url = ""
+    api_key_env = ""
+    api_key_required = False
 
     def __init__(self, cfg: dict):
         self.delay = max(0.3, float(cfg.get("demo_step_seconds") or 2.0))
 
-    def probe(self) -> bool:
-        return True
+    def describe(self) -> dict:
+        return {"provider": "demo", "base_url": "", "api_key_env": None,
+                "api_key_required": False, "api_key_present": False}
+
+    def key_problem(self):
+        return None
+
+    def probe(self):
+        return True, None
 
     def generate(self, role_id: str, prompt: str) -> str:
         time.sleep(self.delay)
@@ -412,7 +704,7 @@ class Brain:
         self.max_parallel = max(1, int(cfg.get("max_parallel") or 3))
         self.max_tasks_kept = max(5, int(cfg.get("max_tasks_kept") or 30))
         self.engine_lock = threading.Lock()
-        self.ollama_online = None
+        self.engine_online = None
         self.engine_error = None
 
     # ---- اللوج
@@ -434,13 +726,16 @@ class Brain:
     # ---- المحرك
 
     def engine_state(self) -> dict:
-        online = True if self.demo else self.ollama_online
+        online = True if self.demo else self.engine_online
+        info = self.model.describe()
         return {
             "app": APP_NAME,
             "subtitle": APP_SUB,
             "mode": "demo" if self.demo else "live",
-            "ollama_url": self.cfg.get("ollama_url"),
-            "ollama_online": online,
+            "provider": info,
+            "provider_label": info.get("provider") or "",
+            "base_url": info.get("base_url") or "",
+            "engine_online": online,
             "engine_error": self.engine_error,
             "max_parallel": self.max_parallel,
             "models": self.cfg.get("models") or {},
@@ -450,18 +745,16 @@ class Brain:
         if self.demo:
             return True
         with self.engine_lock:
-            if self.ollama_online:
+            if self.engine_online:
                 return True
-            ok = self.model.probe()
-            self.ollama_online = ok
-            self.engine_error = None if ok else (
-                f"Ollama مش متوصل على {self.cfg.get('ollama_url')}."
-            )
+            ok, err = self.model.probe()
+            self.engine_online = ok
+            self.engine_error = None if ok else err
             return ok
 
     def mark_offline(self, message: str) -> None:
         with self.engine_lock:
-            self.ollama_online = False
+            self.engine_online = False
             self.engine_error = message
 
     # ---- إنشاء تاسك
@@ -503,8 +796,8 @@ class Brain:
                 return
             self._set_task(task_id, STATUS_WORKING)
             if not self.ensure_engine():
-                msg = (f"Ollama مش متوصل على {self.cfg.get('ollama_url')}. "
-                       f"شغّل Ollama، أو شغّل السيرفر بـ --demo.")
+                msg = self.engine_error or (
+                    f"مزود {self.model.describe().get('provider')} مش جاهز.")
                 self._set_task(task_id, STATUS_FAILED, error=msg)
                 self.log(f"تاسك #{task_id} فشل: {msg}", "error", task_id)
                 return
@@ -569,7 +862,7 @@ class Brain:
                 raw = self.model.generate(PLANNER_ID, prompt)
             except ModelOffline as exc:
                 self.mark_offline(str(exc))
-                self.log(f"الاتصال بـ Ollama قطع أثناء التقسيم: {exc}", "error", task["id"], PLANNER_ID)
+                self.log(f"الاتصال بالمزود قطع أثناء التقسيم: {exc}", "error", task["id"], PLANNER_ID)
                 return None
             except ModelError as exc:
                 self.log(f"محاولة تقسيم {attempt + 1} فشلت: {exc}", "error", task["id"], PLANNER_ID)
@@ -663,7 +956,7 @@ class Brain:
             out = self.model.generate(sub["role"], build_worker_prompt(role, task["prompt"], sub))
         except ModelOffline as exc:
             self.mark_offline(str(exc))
-            self._fail_sub(sid, sub, f"الاتصال بـ Ollama قطع: {exc}")
+            self._fail_sub(sid, sub, f"الاتصال بالمزود قطع: {exc}")
             return
         except ModelError as exc:
             self._fail_sub(sid, sub, str(exc))
@@ -841,9 +1134,9 @@ class Handler(BaseHTTPRequestHandler):
             if not prompt.strip():
                 return self._error(400, "اكتب التاسك الأول.")
             if not self.brain.ensure_engine():
+                msg = self.brain.engine_error or "المحرك مش جاهز."
                 return self._json({
-                    "error": (f"Ollama مش متوصل على {self.brain.cfg.get('ollama_url')}. "
-                              f"شغّل Ollama، أو شغّل السيرفر بـ --demo."),
+                    "error": msg + "  (أو شغّل السيرفر بـ --demo عشان تجرب من غير مزود.)",
                     "engine": self.brain.engine_state(),
                 }, 503)
             task_id = self.brain.create_task(prompt)
@@ -902,9 +1195,12 @@ def main() -> int:
         except Exception as exc:
             print(f"تحذير: مش قادر أكتب config.json: {exc}", flush=True)
     else:
-        merged = dict(DEFAULT_CONFIG)
-        merged.update(cfg)
-        cfg = merged
+        raw = cfg
+        cfg = merge_config(DEFAULT_CONFIG, raw)
+        # توافق مع كونفيج قديم كان فيه ollama_url في الجذر
+        old_url = raw.get("ollama_url")
+        if old_url and "base_url" not in ((raw.get("provider") or {}).get("ollama") or {}):
+            cfg.setdefault("provider", {}).setdefault("ollama", {})["base_url"] = old_url
 
     roles = load_json_file(ROLES_PATH, {})
     if not roles:
@@ -915,7 +1211,7 @@ def main() -> int:
         cfg["demo_step_seconds"] = args.demo_delay
 
     store = Store(DB_PATH)
-    model = DemoModel(cfg) if args.demo else OllamaModel(cfg)
+    model = build_provider(cfg, args.demo)
     brain = Brain(store, cfg, roles, model, args.demo)
     Handler.brain = brain
 
@@ -924,9 +1220,13 @@ def main() -> int:
 
     print("=" * 56, flush=True)
     print(f"  {APP_NAME} — {APP_SUB}", flush=True)
-    print(f"  الوضع: {'تجريبي (موديل وهمي)' if args.demo else 'حقيقي (Ollama)'}", flush=True)
+    info = model.describe()
+    print(f"  الوضع: {'تجريبي (موديل وهمي)' if args.demo else 'حقيقي'}", flush=True)
     if not args.demo:
-        print(f"  Ollama: {cfg.get('ollama_url')}", flush=True)
+        print(f"  المزود: {info.get('provider')}  {info.get('base_url') or ''}", flush=True)
+        if info.get("api_key_env"):
+            state = "متظبط" if info.get("api_key_present") else "مش متظبط"
+            print(f"  المفتاح: متغير {info['api_key_env']} ({state})", flush=True)
     print(f"  افتح: http://localhost:{port}", flush=True)
     print("  اقفل بـ Ctrl+C", flush=True)
     print("=" * 56, flush=True)
@@ -934,10 +1234,9 @@ def main() -> int:
     if not args.demo:
         ok = brain.ensure_engine()
         if ok:
-            brain.log(f"Ollama متوصل على {cfg.get('ollama_url')}", "ok")
+            brain.log(f"مزود {info.get('provider')} متوصل على {info.get('base_url')}", "ok")
         else:
-            brain.log(f"Ollama مش متوصل على {cfg.get('ollama_url')} — الواجهة هتقول ده.",
-                      "warn")
+            brain.log(f"{brain.engine_error} — الواجهة هتقول ده.", "warn")
     else:
         brain.log("الوضع التجريبي شغال: موديل وهمي بيرجع نص ثابت.", "ok")
 

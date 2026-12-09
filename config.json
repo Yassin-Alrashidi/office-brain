@@ -1,7 +1,20 @@
 {
   "host": "127.0.0.1",
   "port": 8000,
-  "ollama_url": "http://localhost:11434",
+  "provider": {
+    "type": "ollama",
+    "ollama": {
+      "base_url": "http://localhost:11434",
+      "api_key_env": "",
+      "api_key_required": false
+    },
+    "openai": {
+      "base_url": "http://localhost:1234/v1",
+      "chat_path": "chat/completions",
+      "api_key_env": "OPENAI_API_KEY",
+      "api_key_required": false
+    }
+  },
   "models": {
     "default": "qwen35-abliterated:latest",
     "manager": "qwen35-abliterated:latest",

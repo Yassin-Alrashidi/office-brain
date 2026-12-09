@@ -4,7 +4,7 @@
 
 - بايثون 3 بس، من غير أي مكتبة تتحمل (`http.server`, `sqlite3`, `json`, `threading`, `urllib`).
 - بيشتغل على ويندوز (ومعاه لينكس/ماك من غير أي تغيير).
-- مفيش أي حساب أو خدمة خارجية غير Ollama لو اخترت الوضع الحقيقي.
+- مفيش أي حساب أو خدمة خارجية غير المزود اللي تختاره: Ollama على جهازك، أو أي سيرفر متوافق مع OpenAI.
 
 ![الواجهة](screenshot.png)
 
@@ -12,13 +12,12 @@
 
 ---
 
-## ١. التشغيل السريع (وضع تجريبي، من غير Ollama)
+## ١. التشغيل السريع (وضع تجريبي، من غير أي مزود)
 
 محتاج Python 3.8 أو أحدث مثبت من python.org (علّم على "Add Python to PATH" وقت التثبيت).
 
-افتح الترمنال (Command Prompt) جوّه الفولدر اللي فكيته، يعني الفولدر اللي فيه `server.py` (اسمه غالبًا `office-brain-main`، وممكن يكون `office-brain` لو فكيته من زيب تاني). بعدها اكتب:
-
 ```bat
+cd office-brain
 python server.py --demo
 ```
 
@@ -28,64 +27,125 @@ python server.py --demo
 http://localhost:8000
 ```
 
-اكتب أي تاسك في الخانة واضغط «شغّل التاسك». في الوضع التجريبي الموديل وهمي بيرجع نص ثابت، فالشغل كله بيتحرك فعليًا (تقسيم، حالات، ملفات في `outputs/`) بس النصوص مش ناتجة من موديل حقيقي. ده مخصوص عشان تشوف النظام شغال قبل ما تظبط موديلاتك.
+اكتب أي تاسك في الخانة واضغط «شغّل التاسك». في الوضع التجريبي الموديل وهمي بيرجع نص ثابت، فالشغل كله بيتحرك فعلياً (تقسيم، حالات، ملفات في `outputs/`) بس النصوص مش ناتجة من موديل حقيقي. ده مخصوص عشان تشوف النظام شغال قبل ما تظبط موديلاتك.
 
 عايز الوضع التجريبي يبقى أبطأ عشان تتابع الحالات؟ `python server.py --demo --demo-delay 6`
 
 ---
 
-## ٢. التشغيل الحقيقي مع Ollama
+## ٢. التشغيل الحقيقي مع مزود
+
+النظام بيشتغل مع مزودين، وبتختار واحد بس من `config.json`:
+
+| `provider.type` | لمين |
+|---|---|
+| `ollama` | Ollama على جهازك (الافتراضي) |
+| `openai` | أي سيرفر متوافق مع OpenAI: LM Studio، llama.cpp، vLLM، أو API خارجي |
+
+```json
+"provider": {
+  "type": "ollama",
+  "ollama": {
+    "base_url": "http://localhost:11434",
+    "api_key_env": "",
+    "api_key_required": false
+  },
+  "openai": {
+    "base_url": "http://localhost:1234/v1",
+    "chat_path": "chat/completions",
+    "api_key_env": "OPENAI_API_KEY",
+    "api_key_required": false
+  }
+}
+```
+
+سطر واحد بيغيّر المزود: `"type": "ollama"` أو `"type": "openai"`. باقي الإعدادات بتبقى زي ما هي، والموظفين والتقسيم والملفات مش بيتغيروا.
+
+### أ) Ollama على جهازك
 
 1. نزّل Ollama من https://ollama.com/download وشغّله.
-2. نزّل موديل واحد على الأقل، مثلاً:
+2. نزّل موديل واحد على الأقل:
    ```bat
    ollama pull llama3.1
    ollama pull qwen2.5-coder
    ```
-3. شغّل السيرفر عادي (من غير `--demo`):
+3. سيب `provider.type` على `"ollama"`، وشغّل:
    ```bat
    python server.py
    ```
-4. افتح `http://localhost:8000` وابعت تاسك.
 
-لو Ollama مش شغال أو مش متوصل، الواجهة بتقول ده صريح في شريط أحمر فوق، والسيرفر بيرفض التاسك برسالة فيها العنوان اللي بيحاول عليه. مش بيعلّق ومش بيدّعي إنه شغال.
+### ب) أي سيرفر متوافق مع OpenAI
 
-### إعدادات الموديلات
+مثال LM Studio (أسهل طريق، من غير مفتاح):
 
-كل حاجة في `config.json`:
+1. افتح LM Studio ونزّل موديل.
+2. من تاب **Developer** اضغط **Start Server** (بيشتغل على `http://localhost:1234`).
+3. في `config.json`:
+   ```json
+   "provider": {
+     "type": "openai",
+     "openai": {
+       "base_url": "http://localhost:1234/v1",
+       "chat_path": "chat/completions",
+       "api_key_env": "OPENAI_API_KEY",
+       "api_key_required": false
+     }
+   }
+   ```
+4. حط اسم الموديل زي ما هو ظاهر في LM Studio تحت `models`:
+   ```json
+   "models": {
+     "default": "qwen2.5-7b-instruct",
+     "manager": "qwen2.5-7b-instruct",
+     "developer": "qwen2.5-coder-7b-instruct"
+   }
+   ```
+5. `python server.py`
 
-```json
-{
-  "host": "127.0.0.1",
-  "port": 8000,
-  "ollama_url": "http://localhost:11434",
-  "models": {
-    "default": "llama3.1",
-    "manager": "llama3.1",
-    "researcher": "llama3.1",
-    "designer": "llama3.1",
-    "developer": "qwen2.5-coder",
-    "content": "llama3.1"
-  },
-  "max_parallel": 3,
-  "request_timeout_seconds": 240,
-  "demo_step_seconds": 2.0,
-  "max_tasks_kept": 30
-}
-```
+لأي API خارجي متوافق مع OpenAI: غيّر `base_url` لعنوانه (مثلاً `https://api.openai.com/v1` أو عنوان أي مزود متوافق)، وغيّر اسم الموديل، وخلي `api_key_required: true` واستخدم متغير البيئة اللي في `api_key_env`.
+
+### ج) المفاتيح — ممنوع في `config.json`
+
+الريبو عام على GitHub، فمفيش أي مفتاح بيتكتب في `config.json`. النظام بيقرأ المفتاح من **متغير بيئة** اسمه هو اللي في `api_key_env`:
+
+- ويندوز (مرة واحدة، وبعدين افتح تيرمنال جديد):
+  ```bat
+  setx OPENAI_API_KEY "المفتاح-بتاعك"
+  ```
+- للجلسة الحالية بس:
+  ```bat
+  set OPENAI_API_KEY=المفتاح-بتاعك
+  ```
+- لينكس/ماك:
+  ```bash
+  export OPENAI_API_KEY="المفتاح-بتاعك"
+  ```
+
+لو `api_key_required: true` والمتغير فاضي، الواجهة واللوج بيقولوا إن متغير البيئة الفلاني مش متظبط، والسيرفر بيرفض التاسك. المفتاح نفسه مش بيتطبع ولا بيتكتب في أي ملف ولا بيرجع في أي رسالة خطأ.
+
+LM Studio و llama.cpp مش محتاجين مفتاح، فسيب `api_key_required: false`.
+
+### د) إعدادات المزود
 
 | المفتاح | معناه |
 |---|---|
-| `ollama_url` | عنوان Ollama. غيّره لو شغال على جهاز تاني في الشبكة. |
-| `models` | اسم موديل لكل دور. أي دور مش مذكور بياخد `default`. |
-| `max_parallel` | أقصى عدد مهام بتشتغل في نفس الوقت. |
-| `request_timeout_seconds` | أقصى وقت لطلب واحد للموديل. |
-| `demo_step_seconds` | تأخير الموديل الوهمي في الوضع التجريبي (ثواني). |
-| `max_tasks_kept` | عدد التاسكات اللي الواجهة بتعرضها. |
+| `provider.type` | `ollama` أو `openai` |
+| `provider.ollama.base_url` | عنوان Ollama (افتراضي `http://localhost:11434`) |
+| `provider.openai.base_url` | عنوان السيرفر المتوافق (افتراضي `http://localhost:1234/v1`) |
+| `provider.openai.chat_path` | مسار المحادثة (افتراضي `chat/completions`) |
+| `api_key_env` | اسم متغير البيئة اللي فيه المفتاح |
+| `api_key_required` | لو `true` النظام بيرفض يشتغل من غير المفتاح |
 
-بعد أي تعديل في `config.json` اقفل السيرفر بـ Ctrl+C وشغّله تاني.
+### هـ) لما المزود يقع
 
----
+البانر الأحمر فوق بيقول اسم المزود والعنوان اللي حاول يكلمه، مش رسالة عامة:
+
+- **المزود مش شغال**: «مزود openai مش بيرد على http://localhost:1234/v1».
+- **المفتاح غلط أو ناقص**: «مزود openai رفض الطلب (401) — محتاج مفتاح صح في متغير OPENAI_API_KEY».
+- **الموديل مش موجود**: رسالة فيها اسم الموديل والأمر المطلوب.
+- **`provider.type` غلط**: رسالة بتقول القيم المتاحة.
+
+ونفس الرسالة بتتكتب في اللوج وبتترجع في رد الـAPI، فمش هتضيع.
 
 ## ٣. إزاي تضيف موظف جديد
 
@@ -168,8 +228,10 @@ curl -X POST http://localhost:8000/api/tasks -H "Content-Type: application/json"
 | المشكلة | الحل |
 |---|---|
 | `'python' is not recognized` | ثبّت Python من python.org وعلّم على "Add Python to PATH"، أو استخدم `py server.py`. |
-| الواجهة بتقول «Ollama مش متوصل» | شغّل Ollama، أو اتأكد إن `ollama_url` في `config.json` صح. للتجربة من غيره: `--demo`. |
-| الموديل مش موجود (خطأ 404 من Ollama) | `ollama pull <اسم الموديل>` بنفس الاسم اللي في `config.json`. |
+| البانر بيقول «مزود ollama مش بيرد» | شغّل Ollama، أو اتأكد إن `provider.ollama.base_url` صح. للتجربة من غيره: `--demo`. |
+| البانر بيقول «مزود openai مش بيرد» | شغّل LM Studio (تاب Developer ← Start Server) أو اتأكد إن `provider.openai.base_url` صح. |
+| «محتاج مفتاح في متغير …» | اظبط متغير البيئة اللي في `api_key_env` وأعد تشغيل السيرفر. متحطش المفتاح في `config.json`. |
+| الموديل مش موجود (خطأ 404) | نفس الاسم اللي في `config.json` لازم يكون موجود عند المزود (`ollama pull` أو الموديل المحمّل في LM Studio). |
 | البورت 8000 مشغول | `python server.py --port 8080` وافتح `http://localhost:8080`. |
 | الحروف العربية باينة غلط في الكونسول | الكونسول مش بيعرض UTF-8. الكود بيجبر الإخراج على UTF-8، ولو لسه، شغّله من Windows Terminal. الواجهة في المتصفح مش متأثرة. |
 | عايز تبدأ من صفحة بيضا | اقفل السيرفر وامسح `data/company.db` و`outputs/`. |
@@ -179,5 +241,6 @@ curl -X POST http://localhost:8000/api/tasks -H "Content-Type: application/json"
 ## ٨. حدود لازم تعرفها
 
 - ده سيرفر محلي للاستخدام على جهازك، مفيش تسجيل دخول ولا صلاحيات. متخليهوش مكشوف على الإنترنت.
+- لو استخدمت API خارجي، التكلفة على حسابك عند المزود، والمفاتيح بتتقرأ من متغيرات البيئة بس.
 - الشغل كله على موديل واحد في المرة، مفيش أدوات خارجية (بحث ويب، تنفيذ كود) داخل المهام.
 - جودة المخرجات = جودة الموديل اللي بتختاره. الوضع التجريبي بيوريك المسار مش النتيجة.
