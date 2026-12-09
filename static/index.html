@@ -68,7 +68,9 @@
 
   .pill{display:inline-flex;align-items:center;gap:9px;font-size:13.5px;
     padding:7px 13px;border:2px solid var(--line);background:var(--panel);
-    color:var(--muted);box-shadow:3px 3px 0 var(--sh);border-radius:0;line-height:1.5}
+    color:var(--muted);box-shadow:3px 3px 0 var(--sh);border-radius:0;line-height:1.5;
+    min-width:0;max-width:100%}
+  #engineText{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .dot{width:9px;height:9px;background:var(--dim);flex:none;display:block}
   .pill.on{border-color:var(--ok);color:#b6d6bc}
   .pill.on .dot{background:var(--ok)}
@@ -77,10 +79,16 @@
   .pill.off{border-color:var(--err);color:#e3ab97}
   .pill.off .dot{background:var(--err)}
 
-  .banner{display:none;margin-bottom:18px;padding:12px 15px;font-size:14px;
+  .banner{display:none;margin-bottom:18px;padding:12px 15px;font-size:14.5px;
     border:2px solid var(--err);border-inline-start-width:8px;
-    background:#241a18;color:#edbbaa;box-shadow:4px 4px 0 var(--sh)}
+    background:#241a18;color:#edbbaa;box-shadow:4px 4px 0 var(--sh);
+    overflow-wrap:anywhere;line-height:1.8}
   .banner.show{display:block}
+  .banner::before{content:"";display:inline-block;width:14px;height:14px;
+    margin-inline-end:10px;vertical-align:-2px;background:currentColor;
+    -webkit-mask:var(--ico-warn) center / 14px 14px no-repeat;
+    mask:var(--ico-warn) center / 14px 14px no-repeat}
+  .banner{--ico-warn:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 6' shape-rendering='crispEdges'><path d='M2 0h2v1H2zM2 1h2v1H2zM2 2h2v1H2zM2 4h2v1H2zM2 5h2v1H2z' fill='%23fff'/></svg>")}
 
   /* ═══ مربع التاسك ═══ */
   .composer{background:var(--panel);border:2px solid var(--line);
@@ -453,24 +461,35 @@ function drawAvatar(cv, id, color){
 }
 
 /* ══════════════════════════════════════════════════════════════════ */
+function providerLabel(prov){
+  const p = (prov && prov.provider) || "";
+  if (p === "openai") return "OpenAI";
+  if (p === "ollama") return "Ollama";
+  return p || "المزود";
+}
+
 function renderEngine(state){
   const e = state.engine;
+  const prov = e.provider || {};
+  const label = providerLabel(prov);
+  const where = prov.base_url || "";
   const pill = el("enginePill"), txt = el("engineText"), banner = el("banner");
   pill.className = "pill";
+  pill.title = where ? (label + " — " + where) : label;
   if (e.mode === "demo"){
     pill.classList.add("demo");
-    txt.textContent = "وضع تجريبي — موديل وهمي (مفيش Ollama)";
+    txt.textContent = "وضع تجريبي — موديل وهمي (مفيش مزود)";
     banner.className = "banner";
-  } else if (e.ollama_online){
+  } else if (e.engine_online){
     pill.classList.add("on");
-    txt.textContent = "Ollama متوصل — " + (e.ollama_url || "");
+    txt.textContent = label + " متوصل" + (where ? " — " + where : "");
     banner.className = "banner";
   } else {
     pill.classList.add("off");
-    txt.textContent = "Ollama مش متوصل";
+    txt.textContent = label + " مش متوصل";
     banner.className = "banner show";
-    banner.textContent = (e.engine_error || "مش قادر أوصل لـ Ollama.") +
-      "  شغّل Ollama على الجهاز، أو اقفل السيرفر وشغّله تاني بـ --demo عشان تجرب النظام من غيره.";
+    banner.textContent = (e.engine_error || (label + " مش متوصل" + (where ? " على " + where : "") + ".")) +
+      "  (أو اقفل السيرفر وشغّله بـ --demo عشان تجرب النظام من غير مزود.)";
   }
 }
 
