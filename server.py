@@ -50,6 +50,22 @@ STATUS_DONE = "خلص"
 STATUS_FAILED = "فشل"
 STATUS_ORDER = [STATUS_NEW, STATUS_WORKING, STATUS_WAITING, STATUS_DONE, STATUS_FAILED]
 
+STATIC_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".mp4": "video/mp4",
+}
+
+SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
+
 PLANNER_ID = "manager"
 
 DEFAULT_CONFIG = {
@@ -223,6 +239,7 @@ class OllamaProvider:
         self.api_key_required = bool(p.get("api_key_required", False))
         self.timeout = int(cfg.get("request_timeout_seconds") or 240)
         self.models = cfg.get("models") or {}
+        self.active_model = None
 
     def describe(self) -> dict:
         return {
@@ -233,8 +250,30 @@ class OllamaProvider:
             "api_key_present": bool(env_key(self.api_key_env)),
         }
 
+    def set_active_model(self, name) -> None:
+        self.active_model = name or None
+
     def model_for(self, role_id: str) -> str:
+        if self.active_model:
+            return self.active_model
         return self.models.get(role_id) or self.models.get("default") or "llama3.1"
+
+    def list_models(self):
+        """أسماء الموديلات من المزود نفسه. لو مش قادر، بترجع ليستة فاضية."""
+        if self.key_problem():
+            return []
+        try:
+            req = urlrequest.Request(self.base_url + "/api/tags", headers=self._headers())
+            with urlrequest.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8", "replace"))
+        except Exception:
+            return []
+        out = []
+        for item in (data.get("models") or []):
+            name = item.get("name") or item.get("model") or ""
+            if name:
+                out.append(str(name))
+        return out
 
     def key_problem(self):
         if self.api_key_required and not env_key(self.api_key_env):
@@ -328,6 +367,7 @@ class OpenAIProvider:
         self.api_key_required = bool(p.get("api_key_required", False))
         self.timeout = int(cfg.get("request_timeout_seconds") or 240)
         self.models = cfg.get("models") or {}
+        self.active_model = None
 
     def describe(self) -> dict:
         return {
@@ -339,8 +379,33 @@ class OpenAIProvider:
             "api_key_present": bool(env_key(self.api_key_env)),
         }
 
+    def set_active_model(self, name) -> None:
+        self.active_model = name or None
+
     def model_for(self, role_id: str) -> str:
+        if self.active_model:
+            return self.active_model
         return self.models.get(role_id) or self.models.get("default") or "local-model"
+
+    def list_models(self):
+        """GET {base_url}/models وقراءة data[].id."""
+        if self.key_problem():
+            return []
+        try:
+            req = urlrequest.Request(self.base_url + "/models", headers=self._headers())
+            with urlrequest.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8", "replace"))
+        except Exception:
+            return []
+        out = []
+        for item in (data.get("data") or []):
+            if isinstance(item, dict):
+                name = item.get("id") or item.get("name") or ""
+            else:
+                name = str(item or "")
+            if name:
+                out.append(str(name))
+        return out
 
     def key_problem(self):
         if self.api_key_required and not env_key(self.api_key_env):
@@ -479,6 +544,12 @@ class MisconfiguredProvider:
         return {"provider": self.label, "base_url": "",
                 "api_key_env": None, "api_key_required": False, "api_key_present": False}
 
+    def set_active_model(self, name) -> None:
+        self.active_model = name or None
+
+    def list_models(self):
+        return []
+
     def model_for(self, role_id: str) -> str:
         return ""
 
@@ -586,10 +657,22 @@ class DemoModel:
 
     def __init__(self, cfg: dict):
         self.delay = max(0.3, float(cfg.get("demo_step_seconds") or 2.0))
+        self.models = cfg.get("models") or {}
+        self.active_model = None
 
     def describe(self) -> dict:
         return {"provider": "demo", "base_url": "", "api_key_env": None,
                 "api_key_required": False, "api_key_present": False}
+
+    def set_active_model(self, name) -> None:
+        self.active_model = name or None
+
+    def model_for(self, role_id: str) -> str:
+        return self.active_model or (self.models.get(role_id)
+                                     or self.models.get("default") or "demo-model")
+
+    def list_models(self):
+        return []
 
     def key_problem(self):
         return None
@@ -706,6 +789,70 @@ class Brain:
         self.engine_lock = threading.Lock()
         self.engine_online = None
         self.engine_error = None
+        self.settings = load_json_file(SETTINGS_PATH, {}) or {}
+        saved_model = str(self.settings.get("model") or "").strip()
+        if saved_model:
+            self.model.set_active_model(saved_model)
+
+    # ---- الموديل الشغال
+
+    def default_model(self) -> str:
+        for rid in (PLANNER_ID, "default"):
+            name = (self.cfg.get("models") or {}).get(rid)
+            if name:
+                return str(name)
+        models = self.cfg.get("models") or {}
+        return str(next(iter(models.values()))) if models else ""
+
+    def active_model(self) -> str:
+        return getattr(self.model, "active_model", None) or self.default_model()
+
+    def models_payload(self) -> dict:
+        """قائمة الموديلات: اللي المزود بيعرضه + اللي في config.json، من غير تكرار."""
+        from_provider = []
+        try:
+            from_provider = [str(m) for m in (self.model.list_models() or []) if str(m).strip()]
+        except Exception:
+            from_provider = []
+        from_config = []
+        for name in (self.cfg.get("models") or {}).values():
+            name = str(name or "").strip()
+            if name:
+                from_config.append(name)
+        merged = []
+        seen = set()
+        for name in from_provider + from_config:
+            if name not in seen:
+                seen.add(name)
+                merged.append(name)
+        active = self.active_model()
+        if active and active not in seen:
+            merged.insert(0, active)
+        return {
+            "active": active,
+            "models": merged,
+            "source": "provider" if from_provider else "config",
+        }
+
+    def set_model(self, name: str) -> str:
+        name = (name or "").strip()
+        if not name:
+            raise ValueError("اسم الموديل فاضي.")
+        payload = self.models_payload()
+        if name not in payload["models"]:
+            available = "، ".join(payload["models"][:12]) or "(مفيش قائمة متاحة)"
+            raise ValueError(f"الموديل «{name}» مش في القائمة المتاحة. المتاح: {available}")
+        self.model.set_active_model(name)
+        self.settings["model"] = name
+        self.settings["updated_at"] = now_str()
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(SETTINGS_PATH, "w", encoding="utf-8") as fh:
+                json.dump(self.settings, fh, ensure_ascii=False, indent=2)
+        except Exception as exc:
+            self.log(f"تحذير: الموديل اتغير بس مش قادر أكتب settings.json: {exc}", "warn")
+        self.log(f"الموديل الشغال بقى «{name}» لكل الأدوار.", "ok")
+        return name
 
     # ---- اللوج
 
@@ -1088,9 +1235,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path = urlparse(self.path).path
         try:
+            if path != "/" and path.endswith("/"):
+                path = path.rstrip("/") or "/"
             if path in ("/", "/index.html"):
-                return self._serve_file(os.path.join(STATIC_DIR, "index.html"),
-                                        "text/html; charset=utf-8")
+                return self._serve_static("index.html")
+            if path == "/office":
+                return self._serve_static("office.html")
+            if path == "/chat":
+                return self._serve_static("chat.html")
+            if path == "/api/models":
+                return self._json(self.brain.models_payload())
             if path == "/api/state":
                 return self._json(self.brain.snapshot())
             if path.startswith("/api/task/"):
@@ -1108,7 +1262,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._serve_output(rel)
             if path.startswith("/outputs/"):
                 return self._serve_output(path[len("/outputs/"):])
-            return self._error(404, "مش موجود.")
+            if path.startswith("/api/"):
+                return self._error(404, "مش موجود.")
+            return self._serve_static(path)
         except Exception as exc:
             traceback.print_exc()
             return self._error(500, str(exc))
@@ -1118,6 +1274,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = urlparse(self.path).path
         try:
+            if path == "/api/model":
+                return self._post_model()
             if path != "/api/tasks":
                 return self._error(404, "مش موجود.")
             raw = self._read_body().decode("utf-8", "replace").strip()
@@ -1147,7 +1305,40 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
             return self._error(500, str(exc))
 
+    def _post_model(self) -> None:
+        raw = self._read_body().decode("utf-8", "replace").strip()
+        name = ""
+        if raw:
+            try:
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    name = str(data.get("model") or "")
+                else:
+                    name = str(data)
+            except Exception:
+                name = raw
+        try:
+            active = self.brain.set_model(name)
+        except ValueError as exc:
+            return self._json({"error": str(exc),
+                               "models": self.brain.models_payload().get("models", [])}, 400)
+        return self._json({"ok": True, "active": active})
+
     # ---- الملفات
+
+    def _serve_static(self, rel: str) -> None:
+        """أي ملف جوه static، مع منع الخروج بره المجلد."""
+        rel = unquote(rel).replace("\\", "/").lstrip("/")
+        root = os.path.normpath(STATIC_DIR)
+        full = os.path.normpath(os.path.join(root, rel))
+        if not (full == root or full.startswith(root + os.sep)):
+            return self._error(403, "مسار مرفوض.")
+        if not os.path.isfile(full):
+            return self._error(404, "الملف مش موجود.")
+        ctype = STATIC_TYPES.get(os.path.splitext(full)[1].lower(),
+                                 "application/octet-stream")
+        with open(full, "rb") as fh:
+            self._send(200, fh.read(), ctype)
 
     def _serve_file(self, path: str, ctype: str) -> None:
         if not os.path.exists(path):

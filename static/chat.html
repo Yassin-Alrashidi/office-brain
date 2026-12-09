@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الشات — عقل المكتب</title>
+<style>
+  :root{
+    --bg:#0a0c0f; --panel:#12161b; --panel2:#161b21; --line:#242c35;
+    --text:#e8edf3; --muted:#8b97a5; --dim:#5d6874;
+    --gold:#e2b04a; --ok:#43c59e; --err:#e2654a; --work:#4a9ee2;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font-family:"Segoe UI","Tahoma","Noto Kufi Arabic","Arial",sans-serif;font-size:14px;line-height:1.65}
+  body{padding:18px 22px 24px;height:100vh;display:flex;flex-direction:column}
+  a{color:inherit;text-decoration:none}
+  header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+    padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:14px;flex:none}
+  .brand h1{font-size:19px;margin:0}
+  .brand span{color:var(--muted);font-size:12px}
+  nav{display:flex;gap:6px}
+  nav a{padding:5px 13px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:12.5px}
+  nav a.on{color:#20180a;background:var(--gold);border-color:var(--gold);font-weight:600}
+  nav a:hover:not(.on){color:var(--text);border-color:#33404d}
+  .spacer{flex:1}
+  .pill{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;
+    padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+  .pill.on{border-color:rgba(67,197,158,.35);color:#9fe7cf}
+  .pill.on .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .pill.demo{border-color:rgba(226,176,74,.4);color:#f0d093}
+  .pill.demo .dot{background:var(--gold);box-shadow:0 0 8px var(--gold)}
+  .pill.off{border-color:rgba(226,101,74,.45);color:#f0a897}
+  .pill.off .dot{background:var(--err);box-shadow:0 0 8px var(--err)}
+
+  .thread{flex:1;overflow-y:auto;padding:6px 4px 16px;display:flex;flex-direction:column;
+    gap:12px;justify-content:flex-end}
+  .msg{max-width:min(760px,88%);border-radius:14px;padding:11px 14px;font-size:13.5px;white-space:pre-wrap;word-break:break-word}
+  .me{align-self:flex-start;background:rgba(226,176,74,.10);border:1px solid rgba(226,176,74,.35)}
+  .them{align-self:flex-end;background:var(--panel);border:1px solid var(--line)}
+  .who{font-size:11px;color:var(--dim);margin-bottom:4px}
+  .logline{font-size:12.3px;color:#c3ced9;padding:2px 0;border-bottom:1px solid rgba(36,44,53,.5)}
+  .logline:last-child{border-bottom:none}
+  .logline .t{color:var(--dim);font-size:11px;margin-inline-end:7px}
+  .logline.ok{color:#9fe7cf}
+  .logline.error{color:#f3b3a4}
+  .logline.warn{color:#e8d08c}
+  .status{display:inline-block;font-size:11px;padding:1px 9px;border-radius:999px;
+    border:1px solid var(--line);margin-top:8px}
+  .status.work{color:#9ecbf3;border-color:rgba(74,158,226,.4)}
+  .status.done{color:#9fe7cf;border-color:rgba(67,197,158,.4)}
+  .status.fail{color:#f3b3a4;border-color:rgba(226,101,74,.4)}
+  .files{margin-top:8px;display:flex;flex-direction:column;gap:3px}
+  .files a{color:var(--gold);font-size:12px}
+  .files a:hover{text-decoration:underline}
+  .empty{color:var(--dim);font-size:13px;text-align:center;padding:30px 0}
+
+  .composer{flex:none;border-top:1px solid var(--line);padding-top:12px;display:flex;gap:10px;align-items:flex-end}
+  textarea{flex:1;resize:none;min-height:52px;max-height:150px;background:var(--panel2);
+    color:var(--text);border:1px solid var(--line);border-radius:12px;padding:11px 13px;font:inherit;outline:none}
+  textarea:focus{border-color:rgba(226,176,74,.55)}
+  button{cursor:pointer;font:inherit;border-radius:12px;border:1px solid transparent;
+    padding:12px 24px;background:var(--gold);color:#20180a;font-weight:600}
+  button:hover{filter:brightness(1.06)}
+  button:disabled{opacity:.45;cursor:default}
+  .err{color:#f3b3a4;font-size:12px;margin-top:6px}
+
+  .modal{position:fixed;inset:0;background:rgba(5,7,9,.78);display:none;
+    align-items:center;justify-content:center;padding:30px;z-index:20}
+  .modal.show{display:flex}
+  .modal .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    width:min(820px,100%);max-height:80vh;display:flex;flex-direction:column}
+  .modal .hd{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .modal .hd .ttl{font-weight:600;font-size:13.5px}
+  .modal .hd .close{margin-inline-start:auto;background:transparent;color:var(--muted);
+    border:1px solid var(--line);border-radius:8px;padding:3px 11px;font-size:12px}
+  .modal pre{margin:0;padding:16px;overflow:auto;white-space:pre-wrap;word-break:break-word;
+    font-family:"Consolas","Courier New",monospace;font-size:12.5px;color:#cfd8e2;
+    direction:ltr;text-align:left}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><h1>عقل المكتب</h1><span>الشات</span></div>
+  <nav>
+    <a href="/">الداشبورد</a>
+    <a href="/office">المكتب</a>
+    <a href="/chat" class="on">الشات</a>
+  </nav>
+  <div class="spacer"></div>
+  <div class="pill" id="enginePill"><span class="dot"></span><span id="engineText">…</span></div>
+</header>
+
+<div class="thread" id="thread"><div class="empty">اكتب تاسك تحت، والشركة هتشتغل عليه وهتلاقي الرد هنا.</div></div>
+
+<div class="composer">
+  <textarea id="box" placeholder="اكتب تاسك… (Enter يبعت، Shift+Enter سطر جديد)"></textarea>
+  <button id="send">ابعت</button>
+</div>
+<div class="err" id="err"></div>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <div class="hd"><span class="ttl" id="modalTitle">مخرج</span>
+      <button class="close" id="modalClose">اقفل</button></div>
+    <pre id="modalBody">…</pre>
+  </div>
+</div>
+
+<script>
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s)
+  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+let lastCount = -1;
+
+function renderEngine(e){
+  const prov = e.provider || {};
+  const p = prov.provider || "";
+  const label = p === "openai" ? "OpenAI" : (p === "ollama" ? "Ollama" : (p || "المزود"));
+  const pill = el("enginePill"), txt = el("engineText");
+  pill.className = "pill";
+  if (e.mode === "demo"){ pill.classList.add("demo"); txt.textContent = "وضع تجريبي"; }
+  else if (e.engine_online){ pill.classList.add("on"); txt.textContent = label + " متوصل"; }
+  else { pill.classList.add("off"); txt.textContent = label + " مش متوصل"; }
+  pill.title = e.engine_error || prov.base_url || "";
+}
+
+function buildThread(state){
+  const thread = el("thread");
+  const tasks = (state.tasks || []).slice().sort((a,b) => a.id - b.id);
+  const logs = state.logs || [];
+  const subs = state.subtasks || [];
+  if (!tasks.length){
+    thread.innerHTML = '<div class="empty">اكتب تاسك تحت، والشركة هتشتغل عليه وهتلاقي الرد هنا.</div>';
+    return;
+  }
+  const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+  let html = "";
+  tasks.forEach(t => {
+    html += '<div class="msg me"><div class="who">انت</div>' + esc(t.prompt) + '</div>';
+    const mine = logs.filter(l => l.task_id === t.id);
+    const cls = t.status === "شغال" ? "work" : (t.status === "خلص" ? "done" : (t.status === "فشل" ? "fail" : ""));
+    let inner = '<div class="who">الشركة</div>';
+    inner += mine.map(l =>
+      '<div class="logline ' + esc(l.level) + '"><span class="t">' + esc((l.ts || "").slice(11)) + '</span>' +
+      esc(l.message) + '</div>').join("");
+    inner += '<div class="status ' + cls + '">' + esc(t.status) + '</div>';
+    if (t.error) inner += '<div class="logline error">' + esc(t.error) + '</div>';
+    const files = subs.filter(s => s.task_id === t.id && s.output_file);
+    if (files.length){
+      inner += '<div class="files">' + files.map(s =>
+        '<a href="#" data-path="' + esc(s.output_file) + '" data-title="' + esc(s.title) + '">' +
+        esc((s.role || "") + " — " + s.title) + '</a>').join("") + '</div>';
+    }
+    html += '<div class="msg them">' + inner + '</div>';
+  });
+  thread.innerHTML = html;
+  thread.querySelectorAll("a[data-path]").forEach(a => {
+    a.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      openOutput(a.dataset.path, a.dataset.title);
+    });
+  });
+  if (nearBottom || lastCount !== tasks.length) thread.scrollTop = thread.scrollHeight;
+  lastCount = tasks.length;
+}
+
+async function openOutput(path, title){
+  el("modalTitle").textContent = title || "مخرج";
+  el("modalBody").textContent = "بيفتح…";
+  el("modal").classList.add("show");
+  try {
+    const res = await fetch("/api/output?path=" + encodeURIComponent(path));
+    el("modalBody").textContent = await res.text();
+  } catch (err) { el("modalBody").textContent = "مش قادر أقرأ الملف: " + err; }
+}
+
+async function poll(){
+  try {
+    const res = await fetch("/api/state", {cache:"no-store"});
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const state = await res.json();
+    renderEngine(state.engine || {});
+    buildThread(state);
+  } catch (err) {
+    el("enginePill").className = "pill off";
+    el("engineText").textContent = "السيرفر مش بيرد";
+  }
+}
+
+async function send(){
+  const box = el("box");
+  const text = box.value.trim();
+  if (!text) { box.focus(); return; }
+  el("send").disabled = true;
+  el("err").textContent = "";
+  try {
+    const res = await fetch("/api/tasks", {
+      method: "POST",
+      headers: {"Content-Type": "application/json; charset=utf-8"},
+      body: JSON.stringify({prompt: text})
+    });
+    const data = await res.json();
+    if (!res.ok) el("err").textContent = data.error || "التاسك مش اتقبل.";
+    else box.value = "";
+  } catch (err) {
+    el("err").textContent = "مش قادر أبعت: " + err;
+  } finally {
+    el("send").disabled = false;
+    poll();
+  }
+}
+
+el("send").addEventListener("click", send);
+el("box").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+});
+el("modalClose").addEventListener("click", () => el("modal").classList.remove("show"));
+el("modal").addEventListener("click", (e) => { if (e.target === el("modal")) el("modal").classList.remove("show"); });
+
+poll();
+setInterval(poll, 1200);
+</script>
+</body>
+</html>
