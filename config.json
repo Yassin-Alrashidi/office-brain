@@ -1,0 +1,17 @@
+{
+  "host": "127.0.0.1",
+  "port": 8000,
+  "ollama_url": "http://localhost:11434",
+  "models": {
+    "default": "llama3.1",
+    "manager": "llama3.1",
+    "researcher": "llama3.1",
+    "designer": "llama3.1",
+    "developer": "qwen2.5-coder",
+    "content": "llama3.1"
+  },
+  "max_parallel": 3,
+  "request_timeout_seconds": 240,
+  "demo_step_seconds": 2.0,
+  "max_tasks_kept": 30
+}

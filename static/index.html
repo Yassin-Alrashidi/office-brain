@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>عقل المكتب</title>
+<style>
+  :root{
+    --bg:#0a0c0f; --panel:#12161b; --panel2:#161b21; --line:#242c35;
+    --text:#e8edf3; --muted:#8b97a5; --dim:#5d6874;
+    --gold:#e2b04a; --ok:#43c59e; --warn:#e2b04a; --err:#e2654a; --work:#4a9ee2;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:"Segoe UI","Tahoma","Noto Kufi Arabic","Arial",sans-serif;
+    font-size:14px;line-height:1.6}
+  body{min-height:100vh;padding:18px 22px 40px}
+  a{color:var(--gold);text-decoration:none}
+
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:18px}
+  .brand{display:flex;align-items:baseline;gap:10px}
+  .brand h1{font-size:20px;margin:0;letter-spacing:.2px}
+  .brand span{color:var(--muted);font-size:12.5px}
+  .spacer{flex:1}
+  .pill{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;
+    padding:5px 11px;border-radius:999px;border:1px solid var(--line);
+    background:var(--panel);color:var(--muted)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+  .pill.on{border-color:rgba(67,197,158,.35);color:#9fe7cf}
+  .pill.on .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .pill.demo{border-color:rgba(226,176,74,.4);color:#f0d093}
+  .pill.demo .dot{background:var(--gold);box-shadow:0 0 8px var(--gold)}
+  .pill.off{border-color:rgba(226,101,74,.45);color:#f0a897}
+  .pill.off .dot{background:var(--err);box-shadow:0 0 8px var(--err)}
+
+  .composer{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:14px;margin-bottom:18px}
+  .composer label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:8px}
+  .composer .row{display:flex;flex-direction:column;gap:10px;align-items:stretch}
+  .composer .foot{display:flex;align-items:center;gap:12px}
+  .composer .foot .hint{flex:1;margin:0}
+  textarea{flex:1;resize:vertical;min-height:74px;background:var(--panel2);
+    color:var(--text);border:1px solid var(--line);border-radius:10px;
+    padding:11px 13px;font:inherit;font-size:14px;outline:none}
+  textarea:focus{border-color:rgba(226,176,74,.55)}
+  button{cursor:pointer;font:inherit;border-radius:10px;border:1px solid transparent;
+    padding:10px 26px;background:var(--gold);color:#20180a;font-weight:600;font-size:14px}
+  button:hover{filter:brightness(1.06)}
+  button:disabled{opacity:.45;cursor:default}
+  .hint{color:var(--dim);font-size:12px;margin-top:8px}
+  .banner{display:none;margin-bottom:16px;padding:11px 14px;border-radius:10px;
+    font-size:13px;border:1px solid rgba(226,101,74,.4);background:rgba(226,101,74,.08);
+    color:#f3b3a4}
+  .banner.show{display:block}
+
+  h2.sec{font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.3px;
+    margin:0 0 10px}
+
+  .team{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:22px}
+  .emp{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:12px 13px;position:relative;overflow:hidden}
+  .emp::after{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:3px;
+    background:var(--c,#888)}
+  .emp .who{display:flex;align-items:center;gap:8px}
+  .emp .av{width:26px;height:26px;border-radius:8px;display:flex;align-items:center;
+    justify-content:center;font-size:13px;font-weight:700;color:#0b0d10;background:var(--c,#888)}
+  .emp .nm{font-weight:600}
+  .emp .ttl{color:var(--dim);font-size:11.5px}
+  .emp .st{margin-top:8px;font-size:12px;color:var(--muted);display:flex;
+    align-items:center;gap:6px;min-height:20px}
+  .emp .st .dot{flex:none}
+  .emp.busy .st{color:#9ecbf3}
+  .emp .cnt{color:var(--dim);font-size:11px;margin-top:4px}
+
+  .board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:22px}
+  .col{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:10px;min-height:120px}
+  .col h3{margin:0 0 9px;font-size:12.5px;font-weight:600;color:var(--muted);
+    display:flex;align-items:center;gap:7px}
+  .col h3 .n{background:var(--panel2);border:1px solid var(--line);border-radius:999px;
+    padding:0 7px;font-size:11px;color:var(--dim)}
+  .col.new h3{color:#a8b4c1}
+  .col.work h3{color:#9ecbf3}
+  .col.wait h3{color:#e8d08c}
+  .col.done h3{color:#9fe7cf}
+  .col.fail h3{color:#f3b3a4}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:9px;
+    padding:9px 10px;margin-bottom:8px;cursor:default}
+  .card .t{font-size:12.8px;margin-bottom:3px}
+  .card .m{font-size:11px;color:var(--dim);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .card .tag{font-size:10.5px;padding:1px 7px;border-radius:999px;
+    border:1px solid var(--line);color:var(--muted)}
+  .card.clickable{cursor:pointer}
+  .card.clickable:hover{border-color:rgba(226,176,74,.45)}
+  .card .err{color:#f3b3a4;font-size:11px;margin-top:4px}
+  .empty{color:var(--dim);font-size:11.5px;padding:4px 2px;text-align:right}
+
+  .tasks{display:flex;flex-direction:column;gap:6px;margin-bottom:22px}
+  .trow{display:flex;align-items:center;gap:10px;background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:12.8px}
+  .trow .id{color:var(--dim);font-size:11.5px;flex:none}
+  .trow .ti{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .trow .out{color:var(--dim);font-size:11px;direction:ltr;flex:none;max-width:40%;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chip{font-size:11px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);flex:none}
+  .chip.new{color:#a8b4c1}
+  .chip.work{color:#9ecbf3;border-color:rgba(74,158,226,.4)}
+  .chip.done{color:#9fe7cf;border-color:rgba(67,197,158,.4)}
+  .chip.fail{color:#f3b3a4;border-color:rgba(226,101,74,.4)}
+
+  .log{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:12px 14px;max-height:280px;overflow:auto}
+  .log .ln{display:flex;gap:10px;font-size:12.3px;padding:3px 0;
+    border-bottom:1px solid rgba(36,44,53,.5)}
+  .log .ln:last-child{border-bottom:none}
+  .log .ts{color:var(--dim);font-variant-numeric:tabular-nums;flex:none;font-size:11.5px}
+  .log .tx{color:#c8d2dd}
+  .log .ln.ok .tx{color:#9fe7cf}
+  .log .ln.error .tx{color:#f3b3a4}
+  .log .ln.warn .tx{color:#e8d08c}
+
+  .modal{position:fixed;inset:0;background:rgba(5,7,9,.78);display:none;
+    align-items:center;justify-content:center;padding:30px;z-index:20}
+  .modal.show{display:flex}
+  .modal .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    width:min(820px,100%);max-height:80vh;display:flex;flex-direction:column}
+  .modal .hd{display:flex;align-items:center;gap:10px;padding:12px 16px;
+    border-bottom:1px solid var(--line)}
+  .modal .hd .ttl{font-weight:600;font-size:13.5px}
+  .modal .hd .close{margin-inline-start:auto;background:transparent;color:var(--muted);
+    border:1px solid var(--line);border-radius:8px;padding:3px 11px;font-size:12px}
+  .modal pre{margin:0;padding:16px;overflow:auto;white-space:pre-wrap;word-break:break-word;
+    font-family:"Consolas","Courier New",monospace;font-size:12.5px;color:#cfd8e2;direction:ltr;text-align:left}
+  .modal .meta{padding:0 16px 12px;color:var(--dim);font-size:11.5px}
+
+  @media (max-width:1080px){
+    .team{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .board{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>عقل المكتب</h1>
+    <span>شركة صغيرة كل موظفيها AI</span>
+  </div>
+  <div class="spacer"></div>
+  <div class="pill" id="enginePill"><span class="dot"></span><span id="engineText">بيفتح…</span></div>
+</header>
+
+<div class="banner" id="banner"></div>
+
+<section class="composer">
+  <label for="taskBox">اكتب التاسك اللي عايز الشركة تشتغل عليه</label>
+  <div class="row">
+    <textarea id="taskBox" placeholder="مثال: اعمل خطة صفحة هبوط لخدمة جديدة، بالمحتوى والتصميم والخطوات التقنية."></textarea>
+    <div class="foot">
+      <button id="runBtn">شغّل التاسك</button>
+      <div class="hint" id="composerHint">المدير هيقسّم التاسك، وكل موظف هيسلّم مخرج في مجلد outputs.</div>
+    </div>
+  </div>
+</section>
+
+<h2 class="sec">الفريق</h2>
+<div class="team" id="team"></div>
+
+<h2 class="sec">التاسكات</h2>
+<div class="tasks" id="tasks"><div class="empty">مفيش تاسكات لسه. اكتب أول تاسك فوق.</div></div>
+
+<h2 class="sec">البورد</h2>
+<div class="board" id="board"></div>
+
+<h2 class="sec">اللوج</h2>
+<div class="log" id="log"><div class="empty">مفيش حركة لسه.</div></div>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <div class="hd">
+      <span class="ttl" id="modalTitle">مخرج</span>
+      <button class="close" id="modalClose">اقفل</button>
+    </div>
+    <div class="meta" id="modalMeta"></div>
+    <pre id="modalBody">…</pre>
+  </div>
+</div>
+
+<script>
+const STATUS_COLUMNS = [
+  {key:"جديد",  cls:"new",  label:"جديد"},
+  {key:"شغال",  cls:"work", label:"شغال"},
+  {key:"مستني", cls:"wait", label:"مستني"},
+  {key:"خلص",   cls:"done", label:"خلص"},
+  {key:"فشل",   cls:"fail", label:"فشل"}
+];
+
+const el = (id) => document.getElementById(id);
+let lastState = null;
+let busySubmitting = false;
+
+function esc(s){
+  return String(s == null ? "" : s)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+function renderEngine(state){
+  const e = state.engine;
+  const pill = el("enginePill"), txt = el("engineText"), banner = el("banner");
+  pill.className = "pill";
+  if (e.mode === "demo"){
+    pill.classList.add("demo");
+    txt.textContent = "وضع تجريبي — موديل وهمي (مفيش Ollama)";
+    banner.className = "banner";
+  } else if (e.ollama_online){
+    pill.classList.add("on");
+    txt.textContent = "Ollama متوصل — " + (e.ollama_url || "");
+    banner.className = "banner";
+  } else {
+    pill.classList.add("off");
+    txt.textContent = "Ollama مش متوصل";
+    banner.className = "banner show";
+    banner.textContent = (e.engine_error || "مش قادر أوصل لـ Ollama.") +
+      "  شغّل Ollama على الجهاز، أو اقفل السيرفر وشغّله تاني بـ --demo عشان تجرب النظام من غيره.";
+  }
+}
+
+function renderTeam(state){
+  const box = el("team");
+  box.innerHTML = "";
+  (state.employees || []).forEach(emp => {
+    const busy = emp.status === "شغال";
+    const d = document.createElement("div");
+    d.className = "emp" + (busy ? " busy" : "");
+    d.style.setProperty("--c", emp.color || "#888");
+    d.innerHTML =
+      '<div class="who"><span class="av">' + esc((emp.name || "?").slice(0,1)) + '</span>' +
+        '<div><div class="nm">' + esc(emp.name) + '</div>' +
+        '<div class="ttl">' + esc(emp.title) + '</div></div></div>' +
+      '<div class="st"><span class="dot" style="background:' + (busy ? "var(--work)" : "var(--dim)") + '"></span>' +
+        esc(busy ? ("شغال على: " + (emp.working_on || "مهمة")) : "متاح") + '</div>' +
+      '<div class="cnt">سلّم ' + (emp.done_count || 0) + ' مخرج</div>';
+    box.appendChild(d);
+  });
+}
+
+function subCard(sub){
+  const d = document.createElement("div");
+  d.className = "card" + (sub.output_file ? " clickable" : "");
+  let meta = '<span class="tag">' + esc(sub.role_name || sub.role) + '</span>' +
+             '<span>تاسك #' + esc(sub.task_id) + '</span>';
+  let html = '<div class="t">' + esc(sub.title) + '</div><div class="m">' + meta + '</div>';
+  if (sub.status === "فشل" && sub.error){
+    html += '<div class="err">' + esc(sub.error) + '</div>';
+  }
+  d.innerHTML = html;
+  if (sub.output_file){
+    d.title = "افتح المخرج: " + sub.output_file;
+    d.addEventListener("click", () => openOutput(sub));
+  }
+  return d;
+}
+
+function statusClass(st){
+  return {"جديد":"new","شغال":"work","خلص":"done","فشل":"fail"}[st] || "";
+}
+
+function renderTasks(state){
+  const box = el("tasks");
+  const tasks = (state.tasks || []).slice(0, 4);
+  if (!tasks.length){
+    box.innerHTML = '<div class="empty">مفيش تاسكات لسه. اكتب أول تاسك فوق.</div>';
+    return;
+  }
+  box.innerHTML = tasks.map(t =>
+    '<div class="trow"><span class="id">#' + esc(t.id) + '</span>' +
+    '<span class="ti" title="' + esc(t.title) + '">' + esc(t.title) + '</span>' +
+    '<span class="chip ' + statusClass(t.status) + '">' + esc(t.status) + '</span>' +
+    '<span class="out">' + esc(t.output_dir || "") + '</span></div>'
+  ).join("");
+}
+
+function renderBoard(state){
+  const board = el("board");
+  board.innerHTML = "";
+  const subs = state.subtasks || [];
+  const tasks = state.tasks || [];
+  const hasSubs = new Set(subs.map(s => s.task_id));
+
+  STATUS_COLUMNS.forEach(col => {
+    const wrap = document.createElement("div");
+    wrap.className = "col " + col.cls;
+    let items = subs.filter(s => s.status === col.key);
+    if (col.key === "جديد"){
+      const pending = tasks.filter(t => !hasSubs.has(t.id) && t.status === "جديد");
+      const head = document.createElement("h3");
+      head.innerHTML = col.label + ' <span class="n">' + (items.length + pending.length) + '</span>';
+      wrap.appendChild(head);
+      pending.forEach(t => {
+        const d = document.createElement("div");
+        d.className = "card";
+        d.innerHTML = '<div class="t">' + esc(t.title) + '</div>' +
+          '<div class="m"><span class="tag">تاسك كامل</span></div>';
+        wrap.appendChild(d);
+      });
+      items.forEach(s => wrap.appendChild(subCard(s)));
+      if (!pending.length && !items.length) wrap.innerHTML += '<div class="empty">فاضي</div>';
+      board.appendChild(wrap);
+      return;
+    }
+    const head = document.createElement("h3");
+    head.innerHTML = col.label + ' <span class="n">' + items.length + '</span>';
+    wrap.appendChild(head);
+    items.slice(0, 12).forEach(s => wrap.appendChild(subCard(s)));
+    if (!items.length) wrap.innerHTML += '<div class="empty">فاضي</div>';
+    board.appendChild(wrap);
+  });
+}
+
+function renderLog(state){
+  const box = el("log");
+  const logs = state.logs || [];
+  if (!logs.length){ box.innerHTML = '<div class="empty">مفيش حركة لسه.</div>'; return; }
+  box.innerHTML = logs.slice(-120).map(l =>
+    '<div class="ln ' + esc(l.level) + '"><span class="ts">' + esc((l.ts || "").slice(11)) +
+    '</span><span class="tx">' + esc(l.message) + '</span></div>'
+  ).join("");
+  box.scrollTop = box.scrollHeight;
+}
+
+async function openOutput(sub){
+  el("modalTitle").textContent = sub.title || "مخرج";
+  el("modalMeta").textContent = (sub.role_name || sub.role) + " · " + (sub.output_file || "");
+  el("modalBody").textContent = "بيفتح…";
+  el("modal").classList.add("show");
+  try {
+    const res = await fetch("/api/output?path=" + encodeURIComponent(sub.output_file));
+    el("modalBody").textContent = await res.text();
+  } catch (err) {
+    el("modalBody").textContent = "مش قادر أقرأ الملف: " + err;
+  }
+}
+
+function applyState(state){
+  lastState = state;
+  const roles = {};
+  (state.employees || []).forEach(e => roles[e.id] = e.name);
+  state.subtasks = (state.subtasks || []).map(s => Object.assign({}, s, {role_name: roles[s.role] || s.role}));
+  renderEngine(state);
+  renderTeam(state);
+  renderTasks(state);
+  renderBoard(state);
+  renderLog(state);
+  const btn = el("runBtn");
+  const working = (state.tasks || []).some(t => t.status === "شغال");
+  btn.disabled = busySubmitting;
+  btn.textContent = busySubmitting ? "بيبدأ…" : "شغّل";
+  el("composerHint").textContent = working
+    ? "الشركة بتشتغل دلوقتي… الحالة بتتحدث كل ثانية."
+    : "المدير هيقسّم التاسك، وكل موظف هيسلّم مخرج في مجلد outputs.";
+}
+
+async function poll(){
+  try {
+    const res = await fetch("/api/state", {cache:"no-store"});
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    applyState(await res.json());
+  } catch (err) {
+    el("enginePill").className = "pill off";
+    el("engineText").textContent = "السيرفر مش بيرد";
+  }
+}
+
+async function submitTask(){
+  const box = el("taskBox");
+  const prompt = box.value.trim();
+  if (!prompt) { box.focus(); return; }
+  busySubmitting = true;
+  el("runBtn").disabled = true;
+  el("runBtn").textContent = "بيبدأ…";
+  try {
+    const res = await fetch("/api/tasks", {
+      method:"POST",
+      headers:{"Content-Type":"application/json; charset=utf-8"},
+      body: JSON.stringify({prompt})
+    });
+    const data = await res.json();
+    if (!res.ok){
+      const banner = el("banner");
+      banner.className = "banner show";
+      banner.textContent = data.error || "التاسك مش اتقبل.";
+    } else {
+      box.value = "";
+      el("banner").className = "banner";
+    }
+  } catch (err) {
+    const banner = el("banner");
+    banner.className = "banner show";
+    banner.textContent = "مش قادر أبعت التاسك: " + err;
+  } finally {
+    busySubmitting = false;
+    poll();
+  }
+}
+
+el("runBtn").addEventListener("click", submitTask);
+el("taskBox").addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") submitTask();
+});
+el("modalClose").addEventListener("click", () => el("modal").classList.remove("show"));
+el("modal").addEventListener("click", (e) => {
+  if (e.target === el("modal")) el("modal").classList.remove("show");
+});
+
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>
