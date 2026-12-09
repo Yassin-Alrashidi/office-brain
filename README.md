@@ -16,8 +16,9 @@
 
 محتاج Python 3.8 أو أحدث مثبت من python.org (علّم على "Add Python to PATH" وقت التثبيت).
 
+افتح الترمنال (Command Prompt) جوّه الفولدر اللي فكيته، يعني الفولدر اللي فيه `server.py` (اسمه غالبًا `office-brain-main`، وممكن يكون `office-brain` لو فكيته من زيب تاني). بعدها اكتب:
+
 ```bat
-cd office-brain
 python server.py --demo
 ```
 
