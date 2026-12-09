@@ -706,8 +706,13 @@ def build_planner_prompt(task_text: str, roles: dict) -> str:
 {task_text}
 \"\"\"
 
-قسّمها لـ 2 إلى 5 مهام صغيرة، كل مهمة لدور واحد بس من الفريق اللي فوق.
-اكتب لكل مهمة تعليمات واضحة ومستقلة، تنفع تتنفذ لوحدها من غير ما ترجع لك.
+قسّمها لـ 2 إلى 4 مهام صغيرة، كل مهمة لدور واحد بس من الفريق.
+المهام مش مستقلة: كل مهمة بتاخد مخرج اللي قبلها وتكمّل عليه. رتبها بالترتيب الطبيعي (بحث ← محتوى ← تصميم ← كود).
+
+قواعد إلزامية في التعليمات اللي بتكتبها:
+- الفريق شغال على موديل محلي صغير ومن غير إنترنت. ممنوع تطلب بحث سوق حقيقي أو أرقام إحصائية أو أسماء منافسين — الموديل هيألفهم. اطلب شغل إنتاجي: كتابة، هيكلة، تصميم، كود، أو تلخيص من المعلومات اللي في التاسك نفسها.
+- لو التاسك ناقصة تفاصيل (اسم البراند، المدينة، الجمهور)، اكتب في التعليمات إن الموظف يستخدم [افتراض] واضح بدل ما يخترع حقائق.
+- اكتب تعليمات كل مهمة كتسليم محدد: إيه الشكل النهائي اللي المفروض يطلع، وكام جزء.
 
 رد بـ JSON فقط، بالشكل ده بالحرف:
 {{"tasks": [{{"role": "designer", "title": "عنوان قصير", "instruction": "تعليمات مفصلة"}}]}}
@@ -715,7 +720,20 @@ def build_planner_prompt(task_text: str, roles: dict) -> str:
 ممنوع أي كلام قبل الـ JSON أو بعده. استخدم أسماء الأدوار زي ما هي بالإنجليزي."""
 
 
-def build_worker_prompt(role: dict, task_text: str, sub: dict) -> str:
+
+def build_worker_prompt(role: dict, task_text: str, sub: dict, prior=None) -> str:
+    prior_block = ""
+    if prior:
+        chunks = []
+        for item in prior[-3:]:
+            text = (item.get("text") or "").strip()
+            if len(text) > 4000:
+                text = text[:4000] + "\n… (الباقي مقصوص)"
+            chunks.append(
+                f"--- مهمة {item.get('seq')}: {item.get('title')} "
+                f"(كتبها {item.get('name')}) ---\n{text}")
+        prior_block = ("\nمخرجات زمايلك اللي اتنفذت قبلك في نفس التاسك، بالترتيب:\n"
+                       + "\n\n".join(chunks) + "\n")
     return f"""انت {role.get('name', 'موظف')}، {role.get('title', 'موظف')} في شركة صغيرة كل موظفيها AI.
 
 {role.get('system', '')}
@@ -724,13 +742,19 @@ def build_worker_prompt(role: dict, task_text: str, sub: dict) -> str:
 \"\"\"
 {task_text}
 \"\"\"
-
+{prior_block}
 مهمتك انت:
 العنوان: {sub.get('title', '')}
 التعليمات: {sub.get('instruction', '')}
 
-سلّم المخرج النهائي كامل، بالعربي، بصيغة ماركداون منظمة (عناوين وقوايم).
-من غير مقدمات ولا اعتذار ولا كلام عن نفسك. ابدأ بالمخرج على طول."""
+قواعد ملزمة:
+- لو فيه مخرجات لزمايلك فوق، دي أساس شغلك: كمّلها وابني عليها، وماتكررهاش، وماتخالفهاش.
+- اكتب عربي فصيح. ممنوع تخلط كلمات إنجليزي جوه الجملة العربية؛ المصطلح الأجنبي بين قوسين لو لزم.
+- ممنوع تدّعي إنك عملت بحث أو تحققت من معلومة. أي حاجة مش متأكد منها اكتبها [افتراض: ...].
+- من غير مقدمات ولا كلام عن نفسك. ابدأ بالمخرج على طول.
+
+سلّم المخرج النهائي كامل، بصيغة ماركداون منظمة (عناوين وقوايم)."""
+
 
 
 # ---------------------------------------------------------------- العقل
@@ -1067,30 +1091,26 @@ class Brain:
     # ---- التنفيذ
 
     def _run_subtasks(self, sub_ids) -> None:
-        if not sub_ids:
-            return
-        queue = list(sub_ids)
-        qlock = threading.Lock()
+        """بتنفذ المهام بالترتيب: كل موظف بيقرأ مخرجات اللي قبله قبل ما يبدأ."""
+        prior = []
+        for sid in sub_ids:
+            sub = self.store.one("SELECT * FROM subtasks WHERE id=?", (sid,))
+            if not sub:
+                continue
+            text = self._run_one(sid, prior)
+            if text:
+                role = self.roles.get(sub["role"], {})
+                prior.append({
+                    "seq": sub["seq"],
+                    "title": sub["title"],
+                    "name": role.get("name", sub["role"]),
+                    "text": text,
+                })
 
-        def worker() -> None:
-            while True:
-                with qlock:
-                    if not queue:
-                        return
-                    sid = queue.pop(0)
-                self._run_one(sid)
-
-        threads = [threading.Thread(target=worker, daemon=True)
-                   for _ in range(min(self.max_parallel, len(sub_ids)))]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-
-    def _run_one(self, sid: int) -> None:
+    def _run_one(self, sid: int, prior=None):
         sub = self.store.one("SELECT * FROM subtasks WHERE id=?", (sid,))
         if not sub:
-            return
+            return None
         task = self.store.one("SELECT * FROM tasks WHERE id=?", (sub["task_id"],))
         role = self.roles.get(sub["role"], {})
         role_name = role.get("name", sub["role"])
@@ -1100,17 +1120,18 @@ class Brain:
         )
         self.log(f"{role_name} بدأ: {sub['title']}", "info", sub["task_id"], sub["role"])
         try:
-            out = self.model.generate(sub["role"], build_worker_prompt(role, task["prompt"], sub))
+            out = self.model.generate(
+                sub["role"], build_worker_prompt(role, task["prompt"], sub, prior))
         except ModelOffline as exc:
             self.mark_offline(str(exc))
             self._fail_sub(sid, sub, f"الاتصال بالمزود قطع: {exc}")
-            return
+            return None
         except ModelError as exc:
             self._fail_sub(sid, sub, str(exc))
-            return
+            return None
         except Exception as exc:  # احتياط
             self._fail_sub(sid, sub, f"خطأ غير متوقع: {exc}")
-            return
+            return None
 
         out_dir = os.path.join(BASE_DIR, task.get("output_dir") or
                                f"outputs/task-{task['id']:03d}")
@@ -1131,6 +1152,7 @@ class Brain:
              preview, now_str(), sid),
         )
         self.log(f"{role_name} خلص: {sub['title']} → {filename}", "ok", sub["task_id"], sub["role"])
+        return out
 
     def _fail_sub(self, sid: int, sub: dict, message: str) -> None:
         self.store.execute(
