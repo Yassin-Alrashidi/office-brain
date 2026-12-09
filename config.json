@@ -16,12 +16,12 @@
     }
   },
   "models": {
-    "default": "qwen/qwen3.5-9b",
-    "manager": "qwen/qwen3.5-9b",
-    "researcher": "qwen/qwen3.5-9b",
-    "designer": "qwen/qwen3.5-9b",
-    "developer": "qwen/qwen3.5-9b",
-    "content": "qwen/qwen3.5-9b"
+    "default": "qwen3.5-2b",
+    "manager": "qwen3.5-2b",
+    "researcher": "qwen3.5-2b",
+    "designer": "qwen3.5-2b",
+    "developer": "qwen3.5-2b",
+    "content": "qwen3.5-2b"
   },
   "max_parallel": 1,
   "request_timeout_seconds": 600,
